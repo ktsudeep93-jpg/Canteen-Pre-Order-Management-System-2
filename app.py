@@ -14,6 +14,7 @@ Provides sidebar navigation across all six modules:
 
 from __future__ import annotations
 
+import os
 import pandas as pd
 import streamlit as st
 
@@ -40,6 +41,7 @@ def render_home_dashboard() -> None:
 
     try:
         summary = db.get_daily_summary()
+        queue_info = db.get_queue_estimate()
         all_items = db.get_all_menu_items()
         available_items = [item for item in all_items if int(item["availability"]) == 1]
         categories = db.get_categories()
@@ -73,6 +75,12 @@ def render_home_dashboard() -> None:
     m2.metric("Sales Today", format_inr(summary["total_sales"]))
     m3.metric("Pending Orders", summary["pending_orders"])
     m4.metric("Completed Orders", summary["completed_orders"])
+
+    # Live Kitchen Queue & Wait-Time Estimator
+    q1, q2, q3 = st.columns(3)
+    q1.info(f"⏳ **Active Kitchen Queue:** {queue_info['active_queue']} order(s)")
+    q2.success(f"🔔 **Ready for Pickup:** {queue_info['ready']} order(s)")
+    q3.warning(f"⏱️ **Est. Wait Time:** ~{queue_info['estimated_wait_mins']} mins")
 
     st.write("")
 
@@ -140,7 +148,7 @@ def main() -> None:
     configure_page("Home Dashboard", "🏠")
     db.init_db(seed_sample_data=True)
     apply_custom_css()
-    render_sidebar_brand()
+    os.environ["CAMPUSBITE_APP_RUNNER"] = "1"
 
     pages = [
         st.Page(render_home_dashboard, title="Home Dashboard", icon="🏠", default=True),
@@ -153,6 +161,8 @@ def main() -> None:
 
     pg = st.navigation(pages)
     pg.run()
+    # Render sidebar brand after pg.run() so live cart badge reflects any updates immediately
+    render_sidebar_brand()
 
 
 if __name__ == "__main__":

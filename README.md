@@ -95,12 +95,19 @@ The SQLite database uses three relational tables with Foreign Key enforcement (`
 ---
 
 ## ✨ Features Implemented
-- **Home Dashboard (`app.py`)**: Live daily metrics (orders today, sales today in ₹, pending & completed orders), menu overview, quick navigation, and recent orders table.
-- **Food Menu Management (`1_Food_Menu.py`)**: Search by food name, filter by category and availability, view food cards, add new items, edit details, toggle availability, and safely delete unreferenced items.
-- **Food Ordering & Cart (`2_Place_Order.py`)**: Multi-item shopping cart with live item subtotals, automatic grand total calculation in ₹, USN & customer name validation, prevention of zero/negative quantities and unavailable items, atomic DB insertion, and instant Order ID confirmation.
-- **My Orders (`3_My_Orders.py`)**: Track orders by USN or Order ID with live status badges, progress indicators, and itemized breakdowns.
-- **Admin Order Management (`4_Admin_Orders.py`)**: Filter/search all placed orders and update statuses (`Pending`, `Preparing`, `Ready for Pickup`, `Completed`, `Cancelled`).
-- **Daily Sales Report (`5_Sales_Report.py`)**: Date-selectable sales metrics, 14-day sales trend chart, category sales chart, top-selling items, and complete order history.
+- **Home Dashboard (`app.py`)**: Live daily metrics (orders today, sales today in ₹, pending & completed orders), live kitchen queue & estimated pickup wait time, menu overview, quick navigation, and recent orders table.
+- **Food Menu Management (`1_Food_Menu.py`)**: Search by food name, filter by category and availability, view food cards with `🔥 Popular` badges, add new items, edit details, toggle availability, and safely delete unreferenced items.
+- **Food Ordering & Cart (`2_Place_Order.py`)**: Multi-item shopping cart with live item subtotals, automatic grand total calculation in ₹, live queue wait estimate, USN & customer name validation, prevention of zero/negative quantities and unavailable items, atomic DB insertion, instant Order ID confirmation, and downloadable `.txt` token receipt.
+- **My Orders (`3_My_Orders.py`)**: Track orders by USN or Order ID with live status badges, progress indicators, itemized breakdowns, downloadable `.txt` receipt, and **One-Click Reorder** (reloads cart using live availability and current prices).
+- **Admin Order Management (`4_Admin_Orders.py`)**: Filter/search all placed orders, advance statuses with one-click quick action buttons (`Start Preparing`, `Mark Ready`, `Mark Completed`), or choose any status (`Pending`, `Preparing`, `Ready for Pickup`, `Completed`, `Cancelled`).
+- **Daily Sales Report (`5_Sales_Report.py`)**: Date-selectable sales metrics, 14-day sales trend chart, category sales chart, top-selling items, complete order history, and CSV export (`Export Daily Orders` & `Export Complete Order History`).
+
+### 🚀 Enhancements Implemented on `feature/order-enhancement`
+- Live kitchen queue counter & estimated pickup wait time (`~mins`)
+- Dynamic `🔥 Popular` best-seller badges on top-ordered dishes
+- Downloadable printable pickup token & itemized receipt (`.txt`)
+- One-click **Reorder** from My Orders with automatic live availability & price checks
+- One-click Admin workflow progression buttons & CSV sales exports
 
 ---
 
@@ -192,6 +199,17 @@ Run the automated test suite (covers all 10 mandatory test scenarios plus Stream
 4. **Admin Order Management (`4_Admin_Orders.py`)** — Locate the new order and advance its status from `Pending` to `Preparing` and `Ready for Pickup`.
 5. **My Orders (`3_My_Orders.py`)** — Look up `1RV23CS001` to show the student's live updated order status.
 6. **Daily Sales Report (`5_Sales_Report.py`)** — Show updated metrics, daily trend charts, top-selling items, and order history.
+
+---
+
+## 📸 Application Screenshots
+Screenshots of the running application are stored in `assets/screenshots/`:
+- `assets/screenshots/01_home_dashboard.png` — Home Dashboard & Live Queue Snapshot
+- `assets/screenshots/02_food_menu.png` — Food Menu Cards, Search & Category Filters
+- `assets/screenshots/03_place_order.png` — Multi-Item Ordering, Cart & Order Summary
+- `assets/screenshots/04_my_orders.png` — Student Order Tracking, Receipt & Reorder
+- `assets/screenshots/05_admin_orders.png` — Admin Order Management & Status Controls
+- `assets/screenshots/06_sales_report.png` — Daily Sales Metrics, Charts & CSV Export
 
 ---
 

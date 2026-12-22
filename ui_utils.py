@@ -211,7 +211,7 @@ def render_sidebar_brand() -> None:
 
 
 def render_food_card(item: dict, is_popular: bool = False) -> None:
-    """Render an attractive HTML food item card."""
+    """Render an attractive HTML food item card without Markdown code-block indentation."""
     is_avail = int(item.get("availability", 0)) == 1
     card_cls = "food-card" if is_avail else "food-card-unavailable"
     icon = get_category_icon(item["category"])
@@ -221,19 +221,72 @@ def render_food_card(item: dict, is_popular: bool = False) -> None:
     avail_html = availability_badge_html(is_avail)
     price_str = format_inr(item["price"])
 
-    st.markdown(
-        f"""
-        <div class="{card_cls}">
-            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.35rem;">
-                <div>
-                    <span class="category-pill">{icon} {safe_cat}</span>
-                    {popular_html}
-                </div>
-                <div>{avail_html}</div>
-            </div>
-            <div class="food-card-title" style="margin-top:0.45rem;">{safe_name}</div>
-            <div class="food-card-price">{price_str}</div>
-        </div>
-        """,
-        unsafe_allow_html=True,
+    card_html = (
+        f'<div class="{card_cls}">'
+        f'<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.35rem;">'
+        f'<div><span class="category-pill">{icon} {safe_cat}</span>{popular_html}</div>'
+        f'<div>{avail_html}</div>'
+        f'</div>'
+        f'<div class="food-card-title" style="margin-top:0.45rem;">{safe_name}</div>'
+        f'<div class="food-card-price">{price_str}</div>'
+        f'</div>'
     )
+    st.markdown(card_html, unsafe_allow_html=True)
+
+
+def generate_receipt_text(order: dict, items: list[dict]) -> str:
+    """Build a printable plain-text order token and itemized receipt."""
+    lines = [
+        "==========================================",
+        "       CAMPUSBITE CANTEEN PRE-ORDER       ",
+        "==========================================",
+        f"Order Token   : #{order['order_id']}",
+        f"Student Name  : {order['customer_name']}",
+        f"USN           : {order['usn']}",
+        f"Order Date    : {order['order_date']}",
+        f"Status        : {order['status']}",
+        "------------------------------------------",
+        "ITEMS:",
+    ]
+    for idx, it in enumerate(items, start=1):
+        lines.append(
+            f"{idx}. {it['item_name']} x{it['quantity']} @ "
+            f"Rs.{it['item_price']:.2f} = Rs.{it['subtotal']:.2f}"
+        )
+    lines.extend(
+        [
+            "------------------------------------------",
+            f"TOTAL AMOUNT  : Rs.{float(order['total_amount']):.2f}",
+            "==========================================",
+            "Show your Order Token at the pickup counter.",
+        ]
+    )
+    return "\n".join(lines)
+
+
+def build_reorder_cart(
+    past_items: list[dict], live_items: list[dict]
+) -> tuple[dict[int, dict], list[str]]:
+    """
+    Build a cart dictionary from past order items using live menu availability and prices.
+    Returns (new_cart, skipped_item_names).
+    """
+    live_by_id = {int(it["item_id"]): it for it in live_items}
+    new_cart: dict[int, dict] = {}
+    skipped: list[str] = []
+
+    for past in past_items:
+        iid = int(past["item_id"])
+        live = live_by_id.get(iid)
+        if not live or int(live["availability"]) != 1:
+            skipped.append(str(past["item_name"]))
+            continue
+        new_cart[iid] = {
+            "item_id": iid,
+            "item_name": live["item_name"],
+            "category": live["category"],
+            "price": float(live["price"]),
+            "quantity": min(50, max(1, int(past["quantity"]))),
+        }
+    return new_cart, skipped
+

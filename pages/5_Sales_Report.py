@@ -10,6 +10,7 @@ and complete daily/all-time order history.
 from __future__ import annotations
 
 from datetime import date
+import os
 import pandas as pd
 import streamlit as st
 
@@ -29,7 +30,7 @@ def main() -> None:
 
     if "cart" not in st.session_state:
         st.session_state["cart"] = {}
-    if __name__ == "__main__":
+    if os.environ.get("CAMPUSBITE_APP_RUNNER") != "1":
         render_sidebar_brand()
 
     st.markdown(
@@ -136,7 +137,7 @@ def main() -> None:
         st.subheader(f"🧾 Orders Placed ({date_label})")
         daily_orders = db.get_daily_orders(target_date=target_date_str)
         if daily_orders:
-            df_daily = pd.DataFrame(daily_orders)[
+            df_daily_raw = pd.DataFrame(daily_orders)[
                 [
                     "order_id",
                     "customer_name",
@@ -157,8 +158,16 @@ def main() -> None:
                     "order_date": "Time",
                 }
             )
-            df_daily["Amount (₹)"] = df_daily["Amount (₹)"].map(format_inr)
-            st.dataframe(df_daily, width="stretch", hide_index=True)
+            df_daily_display = df_daily_raw.copy()
+            df_daily_display["Amount (₹)"] = df_daily_display["Amount (₹)"].map(format_inr)
+            st.dataframe(df_daily_display, width="stretch", hide_index=True)
+            st.download_button(
+                "📥 Export Daily Orders (CSV)",
+                data=df_daily_raw.to_csv(index=False).encode("utf-8"),
+                file_name=f"canteen_daily_orders_{target_date_str}.csv",
+                mime="text/csv",
+                width="stretch",
+            )
         else:
             st.info(f"No orders placed on {date_label} yet.")
 
@@ -168,7 +177,7 @@ def main() -> None:
     st.subheader("📚 Complete Order History (All Dates)")
     all_orders = db.get_all_orders()
     if all_orders:
-        df_all = pd.DataFrame(all_orders)[
+        df_all_raw = pd.DataFrame(all_orders)[
             [
                 "order_id",
                 "customer_name",
@@ -189,8 +198,15 @@ def main() -> None:
                 "order_date": "Order Date & Time",
             }
         )
-        df_all["Total (₹)"] = df_all["Total (₹)"].map(format_inr)
-        st.dataframe(df_all, width="stretch", hide_index=True)
+        df_all_display = df_all_raw.copy()
+        df_all_display["Total (₹)"] = df_all_display["Total (₹)"].map(format_inr)
+        st.dataframe(df_all_display, width="stretch", hide_index=True)
+        st.download_button(
+            "📥 Export Complete Order History (CSV)",
+            data=df_all_raw.to_csv(index=False).encode("utf-8"),
+            file_name="canteen_full_order_history.csv",
+            mime="text/csv",
+        )
     else:
         st.info("No order history in database yet.")
 

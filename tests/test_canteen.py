@@ -246,6 +246,43 @@ class TestCanteenDatabaseAndBusinessLogic(unittest.TestCase):
         self.assertFalse(ok_protected)
         self.assertIn("unavailable", msg.lower())
 
+    def test_09_order_enhancements_receipt_reorder_and_queue(self) -> None:
+        """Verify receipt generation, one-click reorder helper, and queue wait estimate."""
+        import ui_utils
+
+        avail_items = db.get_all_menu_items(only_available=True, db_path=self.test_db)
+        it1, it2 = avail_items[0], avail_items[1]
+        ok, _, oid = db.place_order(
+            "Meera Kulkarni",
+            "1RV23CS042",
+            [
+                {"item_id": it1["item_id"], "quantity": 2},
+                {"item_id": it2["item_id"], "quantity": 1},
+            ],
+            db_path=self.test_db,
+        )
+        self.assertTrue(ok)
+        order = db.get_order_by_id(oid, db_path=self.test_db)
+        items = db.get_order_items(oid, db_path=self.test_db)
+
+        receipt = ui_utils.generate_receipt_text(order, items)
+        self.assertIn(f"#{oid}", receipt)
+        self.assertIn("Meera Kulkarni", receipt)
+        self.assertIn("1RV23CS042", receipt)
+        self.assertIn(it1["item_name"], receipt)
+
+        # Mark one item unavailable and test reorder cart construction
+        db.toggle_item_availability(it2["item_id"], 0, db_path=self.test_db)
+        live_menu = db.get_all_menu_items(db_path=self.test_db)
+        cart, skipped = ui_utils.build_reorder_cart(items, live_menu)
+        self.assertIn(it1["item_id"], cart)
+        self.assertNotIn(it2["item_id"], cart)
+        self.assertEqual(skipped, [it2["item_name"]])
+
+        queue = db.get_queue_estimate(db_path=self.test_db)
+        self.assertEqual(queue["pending"], 1)
+        self.assertGreaterEqual(queue["estimated_wait_mins"], 9)
+
 
 class TestStreamlitPagesRender(unittest.TestCase):
     """Smoke tests verifying all Streamlit pages render without runtime exceptions."""
@@ -272,6 +309,15 @@ class TestStreamlitPagesRender(unittest.TestCase):
                         at.exception,
                         f"Page {rel_path} raised exception(s): {[e.value for e in at.exception]}",
                     )
+
+            # Regression test: My Orders searching USN that overlaps with Order ID tab
+            at_my = AppTest.from_file(str(PROJECT_ROOT / "pages/3_My_Orders.py"), default_timeout=45)
+            at_my.run()
+            at_my.text_input(key="my_orders_usn").input("1RV23CS001").run()
+            self.assertFalse(
+                at_my.exception,
+                f"My Orders USN lookup raised exception(s): {[e.value for e in at_my.exception]}",
+            )
         finally:
             os.chdir(orig_cwd)
 

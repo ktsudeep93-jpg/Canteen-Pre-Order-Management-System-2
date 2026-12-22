@@ -8,6 +8,7 @@ adding new food items, editing items, toggling availability, and deleting items.
 
 from __future__ import annotations
 
+import os
 import streamlit as st
 
 import database as db
@@ -26,10 +27,10 @@ def main() -> None:
     db.init_db(seed_sample_data=True)
     apply_custom_css()
 
-    # Keep sidebar branding visible when page is launched directly
+    # Keep sidebar branding visible when page is launched standalone
     if "cart" not in st.session_state:
         st.session_state["cart"] = {}
-    if __name__ == "__main__":
+    if os.environ.get("CAMPUSBITE_APP_RUNNER") != "1":
         render_sidebar_brand()
 
     st.markdown(
@@ -80,6 +81,9 @@ def main() -> None:
         if not items:
             st.warning("No food items match your current search or filter.")
         else:
+            popular_ids = {
+                int(row["item_id"]) for row in db.get_top_selling_items(limit=3)
+            }
             st.caption(f"Showing **{len(items)}** menu item(s)")
             # Group items cleanly by category
             grouped: dict[str, list[dict]] = {}
@@ -92,7 +96,10 @@ def main() -> None:
                 cols = st.columns(3)
                 for idx, item in enumerate(cat_items):
                     with cols[idx % 3]:
-                        render_food_card(item)
+                        render_food_card(
+                            item,
+                            is_popular=(int(item["item_id"]) in popular_ids),
+                        )
                         is_avail = int(item["availability"]) == 1
                         if is_avail:
                             if st.button(

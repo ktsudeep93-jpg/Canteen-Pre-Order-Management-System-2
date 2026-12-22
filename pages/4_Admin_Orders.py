@@ -9,6 +9,7 @@ Pending, Preparing, Ready for Pickup, Completed, Cancelled.
 
 from __future__ import annotations
 
+import os
 import pandas as pd
 import streamlit as st
 
@@ -29,7 +30,7 @@ def main() -> None:
 
     if "cart" not in st.session_state:
         st.session_state["cart"] = {}
-    if __name__ == "__main__":
+    if os.environ.get("CAMPUSBITE_APP_RUNNER") != "1":
         render_sidebar_brand()
 
     st.markdown(
@@ -135,8 +136,19 @@ def main() -> None:
                     df["Subtotal (₹)"] = df["Subtotal (₹)"].map(format_inr)
                     st.dataframe(df, width="stretch", hide_index=True)
 
-            # Update Status Controls
-            u1, u2 = st.columns([2, 1])
+            # Update Status Controls (Dropdown + One-Click Quick Next Step)
+            next_step_map = {
+                "Pending": ("👨‍🍳 Start Preparing", "Preparing"),
+                "Preparing": ("🔔 Mark Ready", "Ready for Pickup"),
+                "Ready for Pickup": ("✅ Mark Completed", "Completed"),
+            }
+            quick_action = next_step_map.get(curr_status)
+
+            if quick_action:
+                u1, u2, u3 = st.columns([1.6, 1.0, 1.2])
+            else:
+                u1, u2 = st.columns([2, 1])
+
             with u1:
                 new_status = st.selectbox(
                     "Update Status",
@@ -149,7 +161,6 @@ def main() -> None:
                 if st.button(
                     "Update Status",
                     key=f"update_status_btn_{oid}",
-                    type="primary",
                     width="stretch",
                 ):
                     ok, msg = db.update_order_status(oid, new_status)
@@ -158,6 +169,21 @@ def main() -> None:
                         st.rerun()
                     else:
                         st.error(msg)
+            if quick_action:
+                btn_label, next_status_val = quick_action
+                with u3:
+                    if st.button(
+                        btn_label,
+                        key=f"quick_step_{oid}",
+                        type="primary",
+                        width="stretch",
+                    ):
+                        ok, msg = db.update_order_status(oid, next_status_val)
+                        if ok:
+                            st.success(msg)
+                            st.rerun()
+                        else:
+                            st.error(msg)
 
 
 if __name__ == "__main__" or True:

@@ -8,6 +8,7 @@ customer/USN validation, and atomic multi-item order placement.
 
 from __future__ import annotations
 
+import os
 import pandas as pd
 import streamlit as st
 
@@ -16,6 +17,7 @@ from ui_utils import (
     apply_custom_css,
     configure_page,
     format_inr,
+    generate_receipt_text,
     get_category_icon,
     render_food_card,
     render_sidebar_brand,
@@ -85,11 +87,20 @@ def render_order_confirmation(order_id: int) -> None:
 
         st.markdown(f"### Total Paid / Payable: **{format_inr(order['total_amount'])}**")
 
-        col_btn1, col_btn2 = st.columns(2)
+        receipt_text = generate_receipt_text(order, order_items)
+        col_btn1, col_btn2, col_btn3 = st.columns(3)
         with col_btn1:
+            st.download_button(
+                "⬇️ Download Token Receipt",
+                data=receipt_text,
+                file_name=f"CampusBite_Order_{order['order_id']}.txt",
+                mime="text/plain",
+                width="stretch",
+            )
+        with col_btn2:
             if st.button("🧾 Track in My Orders", width="stretch"):
                 st.switch_page("pages/3_My_Orders.py")
-        with col_btn2:
+        with col_btn3:
             if st.button("🔄 Dismiss Confirmation", width="stretch"):
                 st.session_state["last_order_id"] = None
                 st.rerun()
@@ -101,7 +112,7 @@ def main() -> None:
     apply_custom_css()
     init_cart_state()
 
-    if __name__ == "__main__":
+    if os.environ.get("CAMPUSBITE_APP_RUNNER") != "1":
         render_sidebar_brand()
 
     st.markdown(
@@ -118,6 +129,17 @@ def main() -> None:
     if st.session_state.get("last_order_id"):
         render_order_confirmation(int(st.session_state["last_order_id"]))
         st.divider()
+
+    # Live Queue Wait Estimate & Reorder Notice
+    if st.session_state.get("reorder_notice"):
+        st.info(st.session_state.pop("reorder_notice"))
+
+    queue_info = db.get_queue_estimate()
+    st.info(
+        f"⏱️ **Estimated Pickup Wait:** ~{queue_info['estimated_wait_mins']} mins "
+        f"({queue_info['active_queue']} active order(s) in kitchen queue, "
+        f"{queue_info['ready']} ready for pickup)"
+    )
 
     menu_col, cart_col = st.columns([1.45, 1.0], gap="large")
 
@@ -157,6 +179,9 @@ def main() -> None:
         if not items:
             st.info("No menu items match your search criteria.")
         else:
+            popular_ids = {
+                int(row["item_id"]) for row in db.get_top_selling_items(limit=3)
+            }
             grouped: dict[str, list[dict]] = {}
             for it in items:
                 grouped.setdefault(it["category"], []).append(it)
@@ -166,7 +191,10 @@ def main() -> None:
                 cols = st.columns(2)
                 for idx, item in enumerate(cat_items):
                     with cols[idx % 2]:
-                        render_food_card(item)
+                        render_food_card(
+                            item,
+                            is_popular=(int(item["item_id"]) in popular_ids),
+                        )
                         is_avail = int(item["availability"]) == 1
                         qty_col, btn_col = st.columns([1, 1.4])
                         with qty_col:
@@ -217,48 +245,42 @@ def main() -> None:
                 total_units += entry["quantity"]
 
                 with st.container(border=True):
-                    r1, r2 = st.columns([2.2, 1.3])
-                    with r1:
-                        st.markdown(f"**{entry['item_name']}**")
-                        st.caption(
-                            f"{format_inr(entry['price'])} × {entry['quantity']} = **{format_inr(subtotal)}**"
-                        )
-                    with r2:
-                        b1, b2, b3 = st.columns(3)
-                        with b1:
-                            if st.button("➖", key=f"dec_{item_id}", help="Decrease quantity"):
-                                if entry["quantity"] > 1:
-                                    entry["quantity"] -= 1
-                                else:
-                                    del cart[item_id]
-                                st.rerun()
-                        with b2:
-                            if st.button("➕", key=f"inc_{item_id}", help="Increase quantity"):
-                                if entry["quantity"] < 50:
-                                    entry["quantity"] += 1
-                                st.rerun()
-                        with b3:
-                            if st.button("🗑️", key=f"rem_{item_id}", help="Remove item"):
+                    st.markdown(f"**{entry['item_name']}**")
+                    st.caption(
+                        f"{format_inr(entry['price'])} × {entry['quantity']} = **{format_inr(subtotal)}**"
+                    )
+                    b1, b2, b3 = st.columns(3)
+                    with b1:
+                        if st.button("➖", key=f"dec_{item_id}", help="Decrease quantity", width="stretch"):
+                            if entry["quantity"] > 1:
+                                entry["quantity"] -= 1
+                            else:
                                 del cart[item_id]
-                                st.rerun()
+                            st.rerun()
+                    with b2:
+                        if st.button("➕", key=f"inc_{item_id}", help="Increase quantity", width="stretch"):
+                            if entry["quantity"] < 50:
+                                entry["quantity"] += 1
+                            st.rerun()
+                    with b3:
+                        if st.button("🗑️", key=f"rem_{item_id}", help="Remove item", width="stretch"):
+                            del cart[item_id]
+                            st.rerun()
 
             if st.button("🧹 Clear Cart", width="stretch"):
                 st.session_state["cart"] = {}
                 st.rerun()
 
             # Complete Order Summary before Confirmation
-            st.markdown(
-                f"""
-                <div class="summary-box">
-                    <strong>📋 Order Summary</strong><br/>
-                    Distinct Items: <b>{len(cart)}</b> &nbsp;|&nbsp; Total Units: <b>{total_units}</b><br/>
-                    <span style="font-size:1.25rem;font-weight:800;color:#E85D04;">
-                        Grand Total: {format_inr(grand_total)}
-                    </span>
-                </div>
-                """,
-                unsafe_allow_html=True,
+            summary_html = (
+                f'<div class="summary-box">'
+                f'<strong>📋 Order Summary</strong><br/>'
+                f'Distinct Items: <b>{len(cart)}</b> &nbsp;|&nbsp; Total Units: <b>{total_units}</b><br/>'
+                f'<span style="font-size:1.25rem;font-weight:800;color:#E85D04;">'
+                f'Grand Total: {format_inr(grand_total)}'
+                f'</span></div>'
             )
+            st.markdown(summary_html, unsafe_allow_html=True)
 
             # Student Details & Confirmation Form
             st.markdown("#### 🎓 Student Details")

@@ -115,6 +115,26 @@ def apply_custom_css() -> None:
             opacity: 0.96;
             color: #FFFDF9 !important;
         }
+        .canteen-hero-admin {
+            background: linear-gradient(135deg, #0F172A 0%, #1E3A5F 60%, #0F766E 100%);
+            padding: 1.5rem 2rem;
+            border-radius: 16px;
+            color: #FFFFFF;
+            margin-bottom: 1.25rem;
+            box-shadow: 0 8px 20px rgba(15, 23, 42, 0.22);
+        }
+        .canteen-hero-admin h1 {
+            margin: 0 0 0.35rem 0;
+            font-size: 2rem;
+            font-weight: 800;
+            color: #FFFFFF !important;
+        }
+        .canteen-hero-admin p {
+            margin: 0;
+            font-size: 1rem;
+            opacity: 0.95;
+            color: #E2E8F0 !important;
+        }
 
         /* Food menu cards */
         .food-card {
@@ -191,19 +211,90 @@ def apply_custom_css() -> None:
     )
 
 
+def logout_user() -> None:
+    """Clear current user authentication state and transient cart/order context."""
+    for key in [
+        "auth_role",
+        "auth_user",
+        "cart",
+        "last_order_id",
+        "last_customer_name",
+        "last_usn",
+        "reorder_notice",
+    ]:
+        st.session_state.pop(key, None)
+
+
+def require_auth(allowed_roles: tuple[str, ...] = ("user", "admin")) -> bool:
+    """
+    Guard a Streamlit page by role ('user' and/or 'admin').
+    Displays a friendly login prompt or access denial and returns False if unauthorized.
+    """
+    role = st.session_state.get("auth_role")
+    if role is None:
+        st.warning("🔒 Please sign in as a Student or Administrator to access this page.")
+        c1, c2 = st.columns(2)
+        with c1:
+            if st.button("🎓 Go to Student / User Login", type="primary", width="stretch"):
+                try:
+                    st.switch_page("pages/0_User_Login.py")
+                except Exception:
+                    pass
+        with c2:
+            if st.button("🔐 Go to Admin Login", width="stretch"):
+                try:
+                    st.switch_page("pages/6_Admin_Login.py")
+                except Exception:
+                    pass
+        return False
+
+    if role not in allowed_roles:
+        st.error("⛔ Access denied. This page requires Canteen Administrator privileges.")
+        if st.button("🔐 Sign In as Admin", type="primary"):
+            logout_user()
+            try:
+                st.switch_page("pages/6_Admin_Login.py")
+            except Exception:
+                st.rerun()
+        return False
+
+    return True
+
+
 def render_sidebar_brand() -> None:
-    """Display canteen logo, branding, and helpful cart badge in the sidebar."""
+    """Display canteen logo, user session badge, cart badge, and logout button in sidebar."""
     with st.sidebar:
         if LOGO_PATH.exists():
             st.image(str(LOGO_PATH), width=140)
         st.markdown("### 🍽️ CampusBite Canteen")
         st.caption("Skip the queue. Pre-order fresh campus meals!")
 
+        auth_role = st.session_state.get("auth_role")
+        auth_user = st.session_state.get("auth_user") or {}
+
+        if auth_role == "user":
+            st.success(
+                f"🎓 **{auth_user.get('name', 'Student')}**\n\n"
+                f"USN: `{auth_user.get('usn', '')}`"
+            )
+        elif auth_role == "admin":
+            st.info(
+                f"🛡️ **Canteen Admin**\n\n"
+                f"Account: `{auth_user.get('username', 'admin')}`"
+            )
+        else:
+            st.caption("🔒 Not signed in — select a portal above.")
+
         cart = st.session_state.get("cart", {})
-        if cart:
+        if cart and auth_role == "user":
             total_qty = sum(item["quantity"] for item in cart.values())
             total_val = sum(item["quantity"] * item["price"] for item in cart.values())
             st.info(f"🛒 Cart: **{total_qty} item(s)** — **{format_inr(total_val)}**")
+
+        if auth_role in ("user", "admin"):
+            if st.button("🚪 Logout", key="sidebar_logout_btn", width="stretch"):
+                logout_user()
+                st.rerun()
 
         st.divider()
         st.caption("🕒 Open: Mon–Sat | 8:00 AM – 6:00 PM")

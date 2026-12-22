@@ -284,25 +284,83 @@ class TestCanteenDatabaseAndBusinessLogic(unittest.TestCase):
         self.assertGreaterEqual(queue["estimated_wait_mins"], 9)
 
 
+class TestAuthenticationAndRoles(unittest.TestCase):
+    """Tests for separate Student and Admin authentication and role-based access."""
+
+    def setUp(self) -> None:
+        self.tmp_dir = tempfile.TemporaryDirectory()
+        self.users_file = Path(self.tmp_dir.name) / "test_users.json"
+
+    def tearDown(self) -> None:
+        self.tmp_dir.cleanup()
+
+    def test_student_login_and_registration(self) -> None:
+        import auth
+
+        auth.init_auth_store(self.users_file)
+
+        # Register new valid student
+        ok_reg, _, reg_info = auth.register_student(
+            "Karthik Menon", "1RV24CS088", "mypass123", "mypass123", self.users_file
+        )
+        self.assertTrue(ok_reg)
+        self.assertEqual(reg_info["usn"], "1RV24CS088")
+
+        # Registered student login succeeds (case-insensitive USN)
+        ok, _, info = auth.authenticate_student("1rv24cs088", "mypass123", self.users_file)
+        self.assertTrue(ok)
+        self.assertEqual(info["role"], "user")
+        self.assertEqual(info["usn"], "1RV24CS088")
+
+        # Wrong password fails
+        ok_bad, _, _ = auth.authenticate_student("1RV24CS088", "wrongpass", self.users_file)
+        self.assertFalse(ok_bad)
+
+        # Duplicate USN fails
+        ok_dup, _, _ = auth.register_student(
+            "Karthik Duplicate", "1RV24CS088", "mypass123", "mypass123", self.users_file
+        )
+        self.assertFalse(ok_dup)
+
+        # Mismatched passwords fail
+        ok_mismatch, _, _ = auth.register_student(
+            "Maya Iyer", "1RV24CS089", "mypass123", "other123", self.users_file
+        )
+        self.assertFalse(ok_mismatch)
+
+    def test_admin_authentication(self) -> None:
+        import auth
+
+        ok, _, info = auth.authenticate_admin("admin", "admin123")
+        self.assertTrue(ok)
+        self.assertEqual(info["role"], "admin")
+
+        ok_bad, _, _ = auth.authenticate_admin("admin", "wrong")
+        self.assertFalse(ok_bad)
+
+
 class TestStreamlitPagesRender(unittest.TestCase):
-    """Smoke tests verifying all Streamlit pages render without runtime exceptions."""
+    """Smoke tests verifying all Streamlit pages render and enforce role access cleanly."""
 
     def test_all_pages_render_without_exception(self) -> None:
         from streamlit.testing.v1 import AppTest
 
         page_files = [
             "app.py",
+            "pages/0_User_Login.py",
             "pages/1_Food_Menu.py",
             "pages/2_Place_Order.py",
             "pages/3_My_Orders.py",
             "pages/4_Admin_Orders.py",
             "pages/5_Sales_Report.py",
+            "pages/6_Admin_Login.py",
         ]
         orig_cwd = os.getcwd()
         try:
             os.chdir(PROJECT_ROOT)
+            # Logged-out rendering across all pages
             for rel_path in page_files:
-                with self.subTest(page=rel_path):
+                with self.subTest(mode="logged_out", page=rel_path):
                     at = AppTest.from_file(str(PROJECT_ROOT / rel_path), default_timeout=45)
                     at.run()
                     self.assertFalse(
@@ -310,14 +368,82 @@ class TestStreamlitPagesRender(unittest.TestCase):
                         f"Page {rel_path} raised exception(s): {[e.value for e in at.exception]}",
                     )
 
+            # Authenticated Student session checks
+            for rel_path in ["app.py", "pages/1_Food_Menu.py", "pages/2_Place_Order.py", "pages/3_My_Orders.py"]:
+                with self.subTest(mode="student", page=rel_path):
+                    at = AppTest.from_file(str(PROJECT_ROOT / rel_path), default_timeout=45)
+                    at.session_state["auth_role"] = "user"
+                    at.session_state["auth_user"] = {"name": "Aarav Sharma", "usn": "1RV23CS001", "role": "user"}
+                    at.run()
+                    self.assertFalse(at.exception)
+
+            # Student blocked from Admin-only pages
+            for admin_only in ["pages/4_Admin_Orders.py", "pages/5_Sales_Report.py"]:
+                with self.subTest(mode="student_blocked", page=admin_only):
+                    at = AppTest.from_file(str(PROJECT_ROOT / admin_only), default_timeout=45)
+                    at.session_state["auth_role"] = "user"
+                    at.session_state["auth_user"] = {"name": "Aarav Sharma", "usn": "1RV23CS001", "role": "user"}
+                    at.run()
+                    self.assertFalse(at.exception)
+                    self.assertTrue(len(at.error) >= 1, f"Expected access denied error on {admin_only}")
+
+            # Authenticated Admin session checks
+            for rel_path in ["app.py", "pages/1_Food_Menu.py", "pages/4_Admin_Orders.py", "pages/5_Sales_Report.py"]:
+                with self.subTest(mode="admin", page=rel_path):
+                    at = AppTest.from_file(str(PROJECT_ROOT / rel_path), default_timeout=45)
+                    at.session_state["auth_role"] = "admin"
+                    at.session_state["auth_user"] = {"name": "Canteen Administrator", "username": "admin", "role": "admin"}
+                    at.run()
+                    self.assertFalse(at.exception)
+
             # Regression test: My Orders searching USN that overlaps with Order ID tab
             at_my = AppTest.from_file(str(PROJECT_ROOT / "pages/3_My_Orders.py"), default_timeout=45)
+            at_my.session_state["auth_role"] = "user"
+            at_my.session_state["auth_user"] = {"name": "Aarav Sharma", "usn": "1RV23CS001", "role": "user"}
             at_my.run()
             at_my.text_input(key="my_orders_usn").input("1RV23CS001").run()
             self.assertFalse(
                 at_my.exception,
                 f"My Orders USN lookup raised exception(s): {[e.value for e in at_my.exception]}",
             )
+
+            # Interactive Admin Login page test
+            at_adm = AppTest.from_file(str(PROJECT_ROOT / "pages/6_Admin_Login.py"), default_timeout=45)
+            at_adm.run()
+            at_adm.text_input(key="admin_login_user").input("admin")
+            at_adm.text_input(key="admin_login_pwd").input("admin123")
+            at_adm.button[0].click().run()
+            self.assertFalse(at_adm.exception)
+            self.assertEqual(at_adm.session_state["auth_role"], "admin")
+
+            # Interactive Student Sign-Up & Sign-In test (isolated users.json)
+            import auth
+            with tempfile.TemporaryDirectory() as tmp_u_dir:
+                orig_users_file = auth.USERS_FILE
+                auth.USERS_FILE = Path(tmp_u_dir) / "ui_users.json"
+                try:
+                    at_usr = AppTest.from_file(str(PROJECT_ROOT / "pages/0_User_Login.py"), default_timeout=45)
+                    at_usr.run()
+                    at_usr.text_input(key="student_reg_name").input("Maya Rao")
+                    at_usr.text_input(key="student_reg_usn").input("1RV24CS101")
+                    at_usr.text_input(key="student_reg_pwd").input("secret123")
+                    at_usr.text_input(key="student_reg_confirm").input("secret123")
+                    at_usr.button[1].click().run()
+                    self.assertFalse(at_usr.exception)
+                    self.assertEqual(at_usr.session_state["auth_role"], "user")
+                    self.assertEqual(at_usr.session_state["auth_user"]["usn"], "1RV24CS101")
+
+                    # Sign in again as the registered student on a fresh session
+                    at_login = AppTest.from_file(str(PROJECT_ROOT / "pages/0_User_Login.py"), default_timeout=45)
+                    at_login.run()
+                    at_login.text_input(key="student_login_usn").input("1RV24CS101")
+                    at_login.text_input(key="student_login_pwd").input("secret123")
+                    at_login.button[0].click().run()
+                    self.assertFalse(at_login.exception)
+                    self.assertEqual(at_login.session_state["auth_role"], "user")
+                    self.assertEqual(at_login.session_state["auth_user"]["name"], "Maya Rao")
+                finally:
+                    auth.USERS_FILE = orig_users_file
         finally:
             os.chdir(orig_cwd)
 

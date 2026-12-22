@@ -19,7 +19,89 @@ from ui_utils import (
     get_category_icon,
     render_food_card,
     render_sidebar_brand,
+    require_auth,
 )
+
+
+def render_browse_menu(show_add_to_cart: bool = True) -> None:
+    """Render searchable & filterable food menu grouped by category."""
+    categories = ["All"] + db.get_categories()
+    f1, f2, f3 = st.columns([2, 1.2, 1.2])
+    with f1:
+        search_query = st.text_input(
+            "🔍 Search food items by name",
+            placeholder="e.g., Masala Dosa, Samosa, Chai...",
+            key="menu_search",
+        )
+    with f2:
+        selected_category = st.selectbox(
+            "📂 Filter by Category",
+            options=categories,
+            key="menu_category_filter",
+        )
+    with f3:
+        avail_filter = st.selectbox(
+            "✅ Availability",
+            options=["All Items", "Available Only", "Unavailable Only"],
+            key="menu_avail_filter",
+        )
+
+    items = db.get_all_menu_items(
+        category=selected_category,
+        search_query=search_query,
+        only_available=(avail_filter == "Available Only"),
+    )
+    if avail_filter == "Unavailable Only":
+        items = [item for item in items if int(item["availability"]) == 0]
+
+    if not items:
+        st.warning("No food items match your current search or filter.")
+        return
+
+    popular_ids = {int(row["item_id"]) for row in db.get_top_selling_items(limit=3)}
+    st.caption(f"Showing **{len(items)}** menu item(s)")
+    grouped: dict[str, list[dict]] = {}
+    for item in items:
+        grouped.setdefault(item["category"], []).append(item)
+
+    for cat, cat_items in grouped.items():
+        icon = get_category_icon(cat)
+        st.subheader(f"{icon} {cat} ({len(cat_items)})")
+        cols = st.columns(3)
+        for idx, item in enumerate(cat_items):
+            with cols[idx % 3]:
+                render_food_card(
+                    item,
+                    is_popular=(int(item["item_id"]) in popular_ids),
+                )
+                if show_add_to_cart:
+                    is_avail = int(item["availability"]) == 1
+                    if is_avail:
+                        if st.button(
+                            "➕ Add to Cart",
+                            key=f"menu_add_{item['item_id']}",
+                            width="stretch",
+                        ):
+                            cart = st.session_state.setdefault("cart", {})
+                            iid = int(item["item_id"])
+                            if iid in cart:
+                                cart[iid]["quantity"] += 1
+                            else:
+                                cart[iid] = {
+                                    "item_id": iid,
+                                    "item_name": item["item_name"],
+                                    "category": item["category"],
+                                    "price": float(item["price"]),
+                                    "quantity": 1,
+                                }
+                            st.success(f"Added {item['item_name']} to cart!")
+                    else:
+                        st.button(
+                            "🚫 Unavailable",
+                            key=f"menu_unavail_{item['item_id']}",
+                            disabled=True,
+                            width="stretch",
+                        )
 
 
 def main() -> None:
@@ -33,6 +115,11 @@ def main() -> None:
     if os.environ.get("CAMPUSBITE_APP_RUNNER") != "1":
         render_sidebar_brand()
 
+    if not require_auth(("user", "admin")):
+        return
+
+    is_admin = st.session_state.get("auth_role") == "admin"
+
     st.markdown(
         """
         <div class="canteen-hero">
@@ -43,90 +130,14 @@ def main() -> None:
         unsafe_allow_html=True,
     )
 
+    if not is_admin:
+        render_browse_menu(show_add_to_cart=True)
+        return
+
     tab_browse, tab_manage = st.tabs(["📋 Browse Menu", "⚙️ Manage Menu (Admin)"])
 
-    # ------------------------------------------------------------------
-    # TAB 1: BROWSE MENU
-    # ------------------------------------------------------------------
     with tab_browse:
-        categories = ["All"] + db.get_categories()
-        f1, f2, f3 = st.columns([2, 1.2, 1.2])
-        with f1:
-            search_query = st.text_input(
-                "🔍 Search food items by name",
-                placeholder="e.g., Masala Dosa, Samosa, Chai...",
-                key="menu_search",
-            )
-        with f2:
-            selected_category = st.selectbox(
-                "📂 Filter by Category",
-                options=categories,
-                key="menu_category_filter",
-            )
-        with f3:
-            avail_filter = st.selectbox(
-                "✅ Availability",
-                options=["All Items", "Available Only", "Unavailable Only"],
-                key="menu_avail_filter",
-            )
-
-        items = db.get_all_menu_items(
-            category=selected_category,
-            search_query=search_query,
-            only_available=(avail_filter == "Available Only"),
-        )
-        if avail_filter == "Unavailable Only":
-            items = [item for item in items if int(item["availability"]) == 0]
-
-        if not items:
-            st.warning("No food items match your current search or filter.")
-        else:
-            popular_ids = {
-                int(row["item_id"]) for row in db.get_top_selling_items(limit=3)
-            }
-            st.caption(f"Showing **{len(items)}** menu item(s)")
-            # Group items cleanly by category
-            grouped: dict[str, list[dict]] = {}
-            for item in items:
-                grouped.setdefault(item["category"], []).append(item)
-
-            for cat, cat_items in grouped.items():
-                icon = get_category_icon(cat)
-                st.subheader(f"{icon} {cat} ({len(cat_items)})")
-                cols = st.columns(3)
-                for idx, item in enumerate(cat_items):
-                    with cols[idx % 3]:
-                        render_food_card(
-                            item,
-                            is_popular=(int(item["item_id"]) in popular_ids),
-                        )
-                        is_avail = int(item["availability"]) == 1
-                        if is_avail:
-                            if st.button(
-                                "➕ Add to Cart",
-                                key=f"menu_add_{item['item_id']}",
-                                width="stretch",
-                            ):
-                                cart = st.session_state.setdefault("cart", {})
-                                iid = int(item["item_id"])
-                                if iid in cart:
-                                    cart[iid]["quantity"] += 1
-                                else:
-                                    cart[iid] = {
-                                        "item_id": iid,
-                                        "item_name": item["item_name"],
-                                        "category": item["category"],
-                                        "price": float(item["price"]),
-                                        "quantity": 1,
-                                    }
-                                st.success(f"Added {item['item_name']} to cart!")
-                        else:
-                            st.button(
-                                "🚫 Unavailable",
-                                key=f"menu_unavail_{item['item_id']}",
-                                disabled=True,
-                                width="stretch",
-                            )
+        render_browse_menu(show_add_to_cart=False)
 
     # ------------------------------------------------------------------
     # TAB 2: MANAGE MENU (ADMIN)

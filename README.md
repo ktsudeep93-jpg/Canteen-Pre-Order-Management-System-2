@@ -39,9 +39,10 @@ College canteens experience heavy rush during short break intervals, leading to 
 ```text
 canteen-preorder-system/
 │
-├── app.py                     # Main entry point & Home Dashboard
+├── app.py                     # Main entry point & role-aware Home Dashboard
+├── auth.py                    # Separate Student & Admin authentication (PBKDF2)
 ├── database.py                # SQLite schema, CRUD, validation & analytics
-├── ui_utils.py                # Shared CSS theme, rupee formatting & card helpers
+├── ui_utils.py                # Shared CSS theme, RBAC guards & card helpers
 ├── requirements.txt           # Python dependencies
 ├── README.md                  # Documentation & setup guide
 ├── .gitignore                 # Git ignore rules
@@ -51,11 +52,13 @@ canteen-preorder-system/
 │   └── config.toml            # Canteen-themed Streamlit palette
 │
 ├── pages/
+│   ├── 0_User_Login.py        # Separate Student / User Login & Registration
 │   ├── 1_Food_Menu.py         # Menu browsing & Admin menu CRUD
 │   ├── 2_Place_Order.py       # Shopping cart, validation & checkout
 │   ├── 3_My_Orders.py         # Student order tracking & history
 │   ├── 4_Admin_Orders.py      # Admin order queue & status updates
-│   └── 5_Sales_Report.py      # Daily sales metrics, charts & history
+│   ├── 5_Sales_Report.py      # Daily sales metrics, charts & history
+│   └── 6_Admin_Login.py       # Separate Canteen Administrator Login
 │
 ├── tests/
 │   └── test_canteen.py        # Automated unit & UI smoke tests
@@ -95,7 +98,10 @@ The SQLite database uses three relational tables with Foreign Key enforcement (`
 ---
 
 ## ✨ Features Implemented
-- **Home Dashboard (`app.py`)**: Live daily metrics (orders today, sales today in ₹, pending & completed orders), live kitchen queue & estimated pickup wait time, menu overview, quick navigation, and recent orders table.
+- **Separate Student & Admin Authentication (`auth.py`, `0_User_Login.py`, `6_Admin_Login.py`)**: Dedicated Student Sign-In / Sign-Up portal (with salted PBKDF2 password hashing) and separate Canteen Administrator Login portal with role-based navigation and protected routes.
+  - Students register their own account with Name, USN, and password via **New Student Sign Up**, then sign in anytime.
+  - Administrators sign in via **Admin Login** (configurable via `CANTEEN_ADMIN_USERNAME` and `CANTEEN_ADMIN_PASSWORD` environment variables).
+- **Home Dashboard (`app.py`)**: Role-aware dashboard with live queue wait-time estimator, student order summary or admin daily KPIs (orders today, sales today in ₹, pending & completed orders), menu overview, and quick navigation.
 - **Food Menu Management (`1_Food_Menu.py`)**: Search by food name, filter by category and availability, view food cards with `🔥 Popular` badges, add new items, edit details, toggle availability, and safely delete unreferenced items.
 - **Food Ordering & Cart (`2_Place_Order.py`)**: Multi-item shopping cart with live item subtotals, automatic grand total calculation in ₹, live queue wait estimate, USN & customer name validation, prevention of zero/negative quantities and unavailable items, atomic DB insertion, instant Order ID confirmation, and downloadable `.txt` token receipt.
 - **My Orders (`3_My_Orders.py`)**: Track orders by USN or Order ID with live status badges, progress indicators, itemized breakdowns, downloadable `.txt` receipt, and **One-Click Reorder** (reloads cart using live availability and current prices).

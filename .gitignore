@@ -22,3 +22,6 @@ Thumbs.db
 # Logs & temporary files
 *.log
 *.tmp
+
+# Local runtime student credentials store (auto-seeded on startup)
+users.json

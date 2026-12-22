@@ -21,6 +21,7 @@ from ui_utils import (
     get_category_icon,
     render_food_card,
     render_sidebar_brand,
+    require_auth,
     status_badge_html,
 )
 
@@ -114,6 +115,15 @@ def main() -> None:
 
     if os.environ.get("CAMPUSBITE_APP_RUNNER") != "1":
         render_sidebar_brand()
+
+    if not require_auth(("user", "admin")):
+        return
+
+    # Auto-populate logged-in student profile when not yet set
+    auth_user = st.session_state.get("auth_user") or {}
+    if st.session_state.get("auth_role") == "user":
+        st.session_state.setdefault("last_customer_name", auth_user.get("name", ""))
+        st.session_state.setdefault("last_usn", auth_user.get("usn", ""))
 
     st.markdown(
         """

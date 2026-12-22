@@ -20,6 +20,7 @@ from ui_utils import (
     configure_page,
     format_inr,
     render_sidebar_brand,
+    require_auth,
 )
 
 
@@ -32,6 +33,9 @@ def main() -> None:
         st.session_state["cart"] = {}
     if os.environ.get("CAMPUSBITE_APP_RUNNER") != "1":
         render_sidebar_brand()
+
+    if not require_auth(("admin",)):
+        return
 
     st.markdown(
         """

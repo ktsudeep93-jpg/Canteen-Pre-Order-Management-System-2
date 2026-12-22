@@ -20,6 +20,7 @@ from ui_utils import (
     format_inr,
     generate_receipt_text,
     render_sidebar_brand,
+    require_auth,
     status_badge_html,
 )
 
@@ -126,6 +127,13 @@ def main() -> None:
         st.session_state["cart"] = {}
     if os.environ.get("CAMPUSBITE_APP_RUNNER") != "1":
         render_sidebar_brand()
+
+    if not require_auth(("user", "admin")):
+        return
+
+    auth_user = st.session_state.get("auth_user") or {}
+    if st.session_state.get("auth_role") == "user" and not st.session_state.get("last_usn"):
+        st.session_state["last_usn"] = auth_user.get("usn", "")
 
     st.markdown(
         """

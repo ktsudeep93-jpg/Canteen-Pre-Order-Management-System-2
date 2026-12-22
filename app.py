@@ -14,30 +14,52 @@ Provides sidebar navigation across all six modules:
 
 from __future__ import annotations
 
+import html
 import os
 import pandas as pd
 import streamlit as st
 
+import auth
 import database as db
 from ui_utils import (
     apply_custom_css,
     configure_page,
     format_inr,
     render_sidebar_brand,
+    require_auth,
 )
 
 
 def render_home_dashboard() -> None:
-    """Render the main Home Dashboard page."""
-    st.markdown(
-        """
-        <div class="canteen-hero">
-            <h1>🍽️ CampusBite — Canteen Pre-Order System</h1>
-            <p>Pre-order your favorite campus meals online, skip long canteen queues, and pick up fresh food on time.</p>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
+    """Render the role-aware Home Dashboard page."""
+    if not require_auth(("user", "admin")):
+        return
+
+    role = st.session_state.get("auth_role")
+    auth_user = st.session_state.get("auth_user") or {}
+
+    if role == "admin":
+        st.markdown(
+            """
+            <div class="canteen-hero-admin">
+                <h1>🛠️ CampusBite — Admin Dashboard</h1>
+                <p>Monitor live canteen orders, manage daily menus, and review revenue analytics in real time.</p>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+    else:
+        safe_name = html.escape(str(auth_user.get("name", "Student")))
+        safe_usn = html.escape(str(auth_user.get("usn", "")))
+        st.markdown(
+            f"""
+            <div class="canteen-hero">
+                <h1>🍽️ CampusBite — Welcome, {safe_name}!</h1>
+                <p>USN: {safe_usn} — Pre-order your favorite campus meals online and skip long canteen queues.</p>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
 
     try:
         summary = db.get_daily_summary()
@@ -50,31 +72,43 @@ def render_home_dashboard() -> None:
         st.error(f"Could not load dashboard data: {exc}")
         return
 
-    # Quick Action Buttons
+    # Role-specific Quick Action Buttons
     st.subheader("⚡ Quick Navigation")
-    nav_col1, nav_col2, nav_col3, nav_col4 = st.columns(4)
-    with nav_col1:
-        if st.button("🍽️ Browse Food Menu", width="stretch"):
-            st.switch_page("pages/1_Food_Menu.py")
-    with nav_col2:
-        if st.button("🛒 Place an Order", type="primary", width="stretch"):
-            st.switch_page("pages/2_Place_Order.py")
-    with nav_col3:
-        if st.button("🧾 Track My Orders", width="stretch"):
-            st.switch_page("pages/3_My_Orders.py")
-    with nav_col4:
-        if st.button("🛠️ Admin Orders", width="stretch"):
-            st.switch_page("pages/4_Admin_Orders.py")
+    if role == "admin":
+        nav_col1, nav_col2, nav_col3 = st.columns(3)
+        with nav_col1:
+            if st.button("🍽️ Manage Food Menu", width="stretch"):
+                st.switch_page("pages/1_Food_Menu.py")
+        with nav_col2:
+            if st.button("🛠️ Admin Order Queue", type="primary", width="stretch"):
+                st.switch_page("pages/4_Admin_Orders.py")
+        with nav_col3:
+            if st.button("📊 Daily Sales Report", width="stretch"):
+                st.switch_page("pages/5_Sales_Report.py")
+    else:
+        nav_col1, nav_col2, nav_col3 = st.columns(3)
+        with nav_col1:
+            if st.button("🍽️ Browse Food Menu", width="stretch"):
+                st.switch_page("pages/1_Food_Menu.py")
+        with nav_col2:
+            if st.button("🛒 Place an Order", type="primary", width="stretch"):
+                st.switch_page("pages/2_Place_Order.py")
+        with nav_col3:
+            if st.button("🧾 Track My Orders", width="stretch"):
+                st.switch_page("pages/3_My_Orders.py")
 
     st.divider()
 
-    # Live Daily Metrics
-    st.subheader("📊 Today's Canteen Snapshot")
-    m1, m2, m3, m4 = st.columns(4)
-    m1.metric("Orders Today", summary["total_orders"])
-    m2.metric("Sales Today", format_inr(summary["total_sales"]))
-    m3.metric("Pending Orders", summary["pending_orders"])
-    m4.metric("Completed Orders", summary["completed_orders"])
+    # Role-specific Snapshot Metrics
+    if role == "admin":
+        st.subheader("📊 Today's Canteen Snapshot")
+        m1, m2, m3, m4 = st.columns(4)
+        m1.metric("Orders Today", summary["total_orders"])
+        m2.metric("Sales Today", format_inr(summary["total_sales"]))
+        m3.metric("Pending Orders", summary["pending_orders"])
+        m4.metric("Completed Orders", summary["completed_orders"])
+    else:
+        st.subheader("⏱️ Live Kitchen Queue Status")
 
     # Live Kitchen Queue & Wait-Time Estimator
     q1, q2, q3 = st.columns(3)
@@ -121,10 +155,16 @@ def render_home_dashboard() -> None:
 
     st.divider()
 
-    # Recent Orders Today
-    st.subheader("🕒 Recent Orders Placed Today")
-    if today_orders:
-        df_today = pd.DataFrame(today_orders[:8])[
+    # Recent Orders (Admin sees all today's orders; Student sees their own recent orders)
+    if role == "admin":
+        st.subheader("🕒 Recent Orders Placed Today")
+        display_orders = today_orders[:8]
+    else:
+        st.subheader(f"🧾 Your Recent Orders ({auth_user.get('usn', '')})")
+        display_orders = db.get_orders_by_usn(auth_user.get("usn", ""))[:5]
+
+    if display_orders:
+        df_today = pd.DataFrame(display_orders)[
             ["order_id", "customer_name", "usn", "total_items", "total_amount", "status", "order_date"]
         ].rename(
             columns={
@@ -140,28 +180,42 @@ def render_home_dashboard() -> None:
         df_today["Total (₹)"] = df_today["Total (₹)"].map(format_inr)
         st.dataframe(df_today, width="stretch", hide_index=True)
     else:
-        st.info("No orders have been placed today yet. Head to **Place an Order** to create the first one!")
+        st.info("No orders found yet. Head to **Place an Order** to create one!")
 
 
 def main() -> None:
-    """Initialize DB, configure Streamlit multipage navigation, and run selected page."""
-    configure_page("Home Dashboard", "🏠")
+    """Initialize DB & Auth store, build role-based navigation, and run the selected page."""
+    configure_page("CampusBite Canteen", "🍽️")
     db.init_db(seed_sample_data=True)
+    auth.init_auth_store()
     apply_custom_css()
     os.environ["CAMPUSBITE_APP_RUNNER"] = "1"
 
-    pages = [
-        st.Page(render_home_dashboard, title="Home Dashboard", icon="🏠", default=True),
-        st.Page("pages/1_Food_Menu.py", title="Food Menu", icon="🍽️"),
-        st.Page("pages/2_Place_Order.py", title="Place an Order", icon="🛒"),
-        st.Page("pages/3_My_Orders.py", title="My Orders", icon="🧾"),
-        st.Page("pages/4_Admin_Orders.py", title="Admin Order Management", icon="🛠️"),
-        st.Page("pages/5_Sales_Report.py", title="Daily Sales Report", icon="📊"),
-    ]
+    auth_role = st.session_state.get("auth_role")
+
+    if auth_role == "user":
+        pages = [
+            st.Page(render_home_dashboard, title="Home Dashboard", icon="🏠", default=True),
+            st.Page("pages/1_Food_Menu.py", title="Food Menu", icon="🍽️"),
+            st.Page("pages/2_Place_Order.py", title="Place an Order", icon="🛒"),
+            st.Page("pages/3_My_Orders.py", title="My Orders", icon="🧾"),
+        ]
+    elif auth_role == "admin":
+        pages = [
+            st.Page(render_home_dashboard, title="Home Dashboard", icon="🏠", default=True),
+            st.Page("pages/1_Food_Menu.py", title="Food Menu", icon="🍽️"),
+            st.Page("pages/4_Admin_Orders.py", title="Admin Order Management", icon="🛠️"),
+            st.Page("pages/5_Sales_Report.py", title="Daily Sales Report", icon="📊"),
+        ]
+    else:
+        pages = [
+            st.Page("pages/0_User_Login.py", title="Student / User Login", icon="🎓", default=True),
+            st.Page("pages/6_Admin_Login.py", title="Admin Login", icon="🔐"),
+        ]
 
     pg = st.navigation(pages)
     pg.run()
-    # Render sidebar brand after pg.run() so live cart badge reflects any updates immediately
+    # Render sidebar brand after pg.run() so live login & cart status update on the same rerun
     render_sidebar_brand()
 
 
